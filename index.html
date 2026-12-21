@@ -59,7 +59,7 @@
 
     <!-- Top Header -->
     <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+        <div class="max-w-[1500px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
             <!-- Brand -->
             <div class="flex items-center gap-2.5">
                 <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-sm">
@@ -134,7 +134,7 @@
 
         <!-- Chrome-style Tabs Bar -->
         <div class="bg-slate-200/80 border-t border-slate-200 px-3 sm:px-6 pt-2">
-            <div class="max-w-6xl mx-auto flex items-end gap-1 overflow-x-auto no-scrollbar">
+            <div class="max-w-[1500px] mx-auto flex items-end gap-1 overflow-x-auto no-scrollbar">
                 <div id="setupTabsList" class="flex items-end gap-1"><div class="flex items-center gap-2 px-3.5 py-2 rounded-t-xl bg-slate-200/60 hover:bg-slate-200 text-slate-600 text-sm cursor-pointer shrink-0 transition">
                     <span class="truncate max-w-[140px]">Setup 1</span>
                     <span data-tab-count="setup_1797703696065_1" class="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-300/70 text-slate-600">29</span>
@@ -157,7 +157,7 @@
     </header>
 
     <!-- Main Workspace -->
-    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5">
+    <main class="flex-1 max-w-[1500px] w-full mx-auto px-4 sm:px-6 py-4">
         <div id="setupsContainer" class="space-y-4"><section data-setup-id="setup_1797704815395_2" class="space-y-4">
                 <!-- Input Card -->
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -762,6 +762,59 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
         /**
          * Renders highlighted items chips in the floating panel for a setup.
          */
+        const HL_COLORS = {
+            yellow: { bg: '#fef3c7', border: '#fcd34d', text: '#78350f' },
+            green:  { bg: '#d1fae5', border: '#6ee7b7', text: '#064e3b' },
+            blue:   { bg: '#dbeafe', border: '#93c5fd', text: '#1e3a8a' },
+            pink:   { bg: '#fce7f3', border: '#f9a8d4', text: '#831843' }
+        };
+        let hlPaletteEl = null;
+
+        function closeHighlightPalette() {
+            if (hlPaletteEl) { hlPaletteEl.remove(); hlPaletteEl = null; }
+        }
+
+        function setHighlightColor(setup, item, colorName) {
+            if (!setup.highlightColors) setup.highlightColors = {};
+            setup.highlightColors[item] = colorName;
+            const i = setup.highlightedItems.indexOf(item);
+            if (i !== -1) {
+                setup.highlightedItems.splice(i, 1);
+                setup.highlightedItems.push(item); // becomes the lowest one
+            }
+            renderHighlightedItems(setup);
+            saveStateToStorage();
+            lucide.createIcons();
+        }
+
+        function openHighlightPalette(chip, setup, item) {
+            closeHighlightPalette();
+            const pal = document.createElement('div');
+            pal.className = 'fixed z-50 flex items-center gap-1.5 bg-slate-900 rounded-xl shadow-xl px-2 py-1.5 border border-slate-700';
+            Object.keys(HL_COLORS).forEach(name => {
+                const c = HL_COLORS[name];
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.title = name;
+                b.style.cssText = 'width:22px;height:22px;border-radius:9999px;cursor:pointer;background:' + c.bg + ';border:2px solid ' + c.border + ';';
+                b.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    closeHighlightPalette();
+                    setHighlightColor(setup, item, name);
+                });
+                pal.appendChild(b);
+            });
+            document.body.appendChild(pal);
+            const r = chip.getBoundingClientRect();
+            pal.style.left = Math.max(8, Math.min(window.innerWidth - pal.offsetWidth - 8, r.left)) + 'px';
+            pal.style.top = Math.max(8, r.top - pal.offsetHeight - 6) + 'px';
+            hlPaletteEl = pal;
+        }
+
+        document.addEventListener('mousedown', (e) => {
+            if (hlPaletteEl && !hlPaletteEl.contains(e.target)) closeHighlightPalette();
+        });
+
         function renderHighlightedItems(setup) {
             if (!setup) return;
             const count = setup.highlightedItems.length;
@@ -777,7 +830,16 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
 
             setup.highlightedItems.forEach((item, index) => {
                 const chip = document.createElement('div');
-                chip.className = 'inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-2 py-1 text-xs max-w-full';
+                chip.className = 'inline-flex items-center gap-1.5 border rounded-lg px-2 py-1 text-xs max-w-full cursor-pointer';
+                const hc = HL_COLORS[(setup.highlightColors || {})[item]] || HL_COLORS.yellow;
+                chip.style.backgroundColor = hc.bg;
+                chip.style.borderColor = hc.border;
+                chip.style.color = hc.text;
+                chip.title = 'Click to choose a color';
+                chip.addEventListener('click', (e) => {
+                    if (e.target.closest('.remove-highlight-btn')) return;
+                    openHighlightPalette(chip, setup, item);
+                });
                 chip.innerHTML = `
                     <span class="select-text break-words">${escapeHtml(item)}</span>
                     <button type="button" class="remove-highlight-btn p-0.5 rounded hover:bg-amber-200/70 text-amber-700 cursor-pointer shrink-0" title="Remove highlight">
@@ -821,7 +883,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
          */
         function createNodeElement(node, onStructuralChange, onTextEdit, onReorder) {
             const row = document.createElement('div');
-            row.className = 'group flex items-start gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition';
+            row.className = 'group flex items-start gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-slate-300 transition';
             row.draggable = false;
             row.dataset.nodeId = node.id;
 
@@ -917,7 +979,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             // Prefix badge
             if (node.prefix) {
                 const badge = document.createElement('span');
-                badge.className = 'mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-xs shrink-0 select-text';
+                badge.className = 'mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-sm shrink-0 select-text';
                 badge.textContent = node.prefix;
                 row.appendChild(badge);
             }
@@ -927,7 +989,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             textEl.contentEditable = 'true';
             textEl.spellcheck = false;
             textEl.draggable = false;
-            textEl.className = 'flex-1 text-sm text-slate-800 leading-relaxed px-1.5 py-0.5 min-w-0 break-words select-text cursor-text';
+            textEl.className = 'flex-1 text-base text-slate-800 leading-snug px-1.5 py-0.5 min-w-0 break-words select-text cursor-text';
             textEl.textContent = node.text;
             textEl.addEventListener('dragstart', (e) => {
                 e.preventDefault();
@@ -1110,7 +1172,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                     </div>
 
                     <div class="p-4">
-                        <div class="setup-tree-container flex flex-wrap flex-col gap-2"></div>
+                        <div class="setup-tree-container flex flex-wrap flex-col gap-1"></div>
                         <div class="setup-tree-empty hidden text-center py-8 text-sm text-slate-400">
                             Paste some bullet points or numbered lines above to get started.
                         </div>
@@ -1145,6 +1207,21 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 updateSetupTreeAndOutput(setup);
                 saveStateToStorage();
                 lucide.createIcons();
+            });
+
+            const delCollapsedBtn = document.createElement('button');
+            delCollapsedBtn.type = 'button';
+            delCollapsedBtn.className = 'setup-delete-collapsed-btn px-2.5 py-1 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 border border-rose-200 transition cursor-pointer';
+            delCollapsedBtn.textContent = 'Delete Collapsed';
+            card.querySelector('.setup-expand-all-btn').before(delCollapsedBtn);
+            delCollapsedBtn.addEventListener('click', () => {
+                const count = setup.treeData.filter(n => n.collapsed && !n.removed).length;
+                if (!count) { showToast('No collapsed items.'); return; }
+                setup.treeData.forEach(n => { if (n.collapsed) n.removed = true; });
+                updateSetupTreeAndOutput(setup);
+                saveStateToStorage();
+                lucide.createIcons();
+                showToast(count + ' collapsed ' + (count === 1 ? 'item' : 'items') + ' deleted (Restore brings them back).');
             });
 
             card.querySelector('.setup-exclude-toggle').addEventListener('change', (e) => {
