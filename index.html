@@ -780,7 +780,9 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             const i = setup.highlightedItems.indexOf(item);
             if (i !== -1) {
                 setup.highlightedItems.splice(i, 1);
-                setup.highlightedItems.push(item); // becomes the lowest one
+                setup.highlightedItems.push(item); // last within its color group
+                const rank = (t) => { const k = Object.keys(HL_COLORS).indexOf(setup.highlightColors[t]); return k === -1 ? 99 : k; };
+                setup.highlightedItems.sort((a, b) => rank(a) - rank(b)); // yellow, green, blue, pink, then uncolored
             }
             renderHighlightedItems(setup);
             saveStateToStorage();
