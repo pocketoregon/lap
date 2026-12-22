@@ -277,7 +277,10 @@ this time subaru choose to pass trial 2 first and before that invited for secoun
                 <div class="text-sm font-semibold text-slate-800">Notes</div>
                 <div id="notesSetupName" class="text-xs text-slate-500 truncate"></div>
             </div>
-            <button id="notesCloseBtn" type="button" title="Close" class="px-1.5 py-0.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button id="notesGlassBtn" type="button" title="Make the notes see-through so you can read what is behind them" class="px-2 py-0.5 rounded-lg text-xs font-medium text-slate-600 border border-slate-200 hover:bg-slate-100 transition cursor-pointer">See-through</button>
+                <button id="notesCloseBtn" type="button" title="Close" class="px-1.5 py-0.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+            </div>
         </div>
         <textarea id="notesTextarea" class="flex-1 w-full p-4 text-base text-slate-800 leading-relaxed resize-none focus:outline-none" placeholder="Write notes for this setup…"></textarea>
         <div class="px-4 py-2 border-t border-slate-100 text-[11px] text-slate-400">Saved automatically · each setup has its own notes</div>
@@ -2531,6 +2534,31 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             setNotesDrawer(!notesOpen);
         });
         document.getElementById('notesCloseBtn').addEventListener('click', () => setNotesDrawer(false));
+
+        let notesGlass = false;
+        try { notesGlass = localStorage.getItem('outlineflow_notes_glass') === '1'; } catch (e) {}
+
+        function applyNotesGlass() {
+            const el = document.getElementById('notesDrawer');
+            const ta = document.getElementById('notesTextarea');
+            const btn = document.getElementById('notesGlassBtn');
+            el.style.backgroundColor = notesGlass ? 'rgba(255,255,255,0.28)' : '';
+            Array.from(el.children).forEach(c => {
+                if (c.tagName !== 'TEXTAREA') c.style.backgroundColor = notesGlass ? 'rgba(248,250,252,0.3)' : '';
+            });
+            ta.style.backgroundColor = 'transparent';
+            ta.style.textShadow = notesGlass ? '0 0 3px #fff, 0 0 6px #fff' : '';
+            btn.textContent = notesGlass ? 'See-through: on' : 'See-through';
+            btn.style.backgroundColor = notesGlass ? '#eef2ff' : '';
+            btn.style.color = notesGlass ? '#4338ca' : '';
+        }
+
+        document.getElementById('notesGlassBtn').addEventListener('click', () => {
+            notesGlass = !notesGlass;
+            try { localStorage.setItem('outlineflow_notes_glass', notesGlass ? '1' : '0'); } catch (e) {}
+            applyNotesGlass();
+        });
+        applyNotesGlass();
         document.getElementById('notesTextarea').addEventListener('input', (e) => {
             const s = setups.find(x => x.id === e.target.dataset.sid);
             if (!s) return;
