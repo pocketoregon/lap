@@ -62,6 +62,9 @@
         <div class="max-w-[1500px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
             <!-- Brand -->
             <div class="flex items-center gap-2.5">
+                <button id="groupsToggleBtn" type="button" title="Groups" class="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg>
+                </button>
                 <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-sm">
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="list-collapse" aria-hidden="true" class="lucide lucide-list-collapse w-4 h-4"><path d="M10 5h11"></path><path d="M10 12h11"></path><path d="M10 19h11"></path><path d="m3 10 3-3-3-3"></path><path d="m3 20 3-3-3-3"></path></svg>
                 </div>
@@ -240,6 +243,19 @@ this time subaru choose to pass trial 2 first and before that invited for secoun
         </button>
     </div>
 
+    <!-- Groups Sidebar -->
+    <aside id="groupsSidebar" class="fixed left-0 w-72 max-w-[85vw] flex-col bg-white border-r border-slate-200 shadow-xl z-30" style="display:none; top: var(--hdr-h, 120px); height: calc(100vh - var(--hdr-h, 120px));">
+        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50">
+            <span class="text-sm font-semibold text-slate-800">Groups</span>
+            <div class="flex items-center gap-1.5">
+                <button id="groupsAddBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 transition cursor-pointer">+ New group</button>
+                <button id="groupsCloseBtn" type="button" title="Close" class="px-1.5 py-0.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+            </div>
+        </div>
+        <div id="groupsList" class="flex-1 overflow-y-auto p-2"></div>
+        <div class="px-4 py-2.5 border-t border-slate-100 text-[11px] text-slate-400">Right-click a setup (here or in the tabs) to move it to another group.</div>
+    </aside>
+
     <!-- Preview Modal -->
     <div id="previewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
         <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl flex flex-col max-h-[85vh]">
@@ -328,6 +344,7 @@ this time subaru choose to pass trial 2 first and before that invited for secoun
 
         // Application State
         let setups = [];
+let groups = [{ id: 'g_default', name: 'General', collapsed: false }];
         let setupCounter = 1;
         let activeSetupId = null;
         let activeModalSetupId = null;
@@ -398,6 +415,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 treeData: parseTextToTree(rawText),
                 excludeCollapsed: true,
                 highlightedItems: [],
+                groupId: getActiveGroupId(),
                 searchModifierText: '',
                 searchModifierEnabled: false
             };
@@ -486,6 +504,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
 
         function buildSerializedPayload() {
             return JSON.stringify({
+                groups,
                 setups,
                 setupCounter,
                 activeSetupId,
@@ -509,6 +528,12 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 searchModifierEnabled: s.searchModifierEnabled !== undefined ? Boolean(s.searchModifierEnabled) : legacyModEnabled
             }));
             setupCounter = parsed.setupCounter || (setups.length + 1);
+            groups = (Array.isArray(parsed.groups) && parsed.groups.length)
+                ? parsed.groups
+                : [{ id: 'g_default', name: 'General', collapsed: false }];
+            setups.forEach(s => {
+                if (!groups.some(g => g.id === s.groupId)) s.groupId = groups[0].id;
+            });
             activeSetupId = setups.some(s => s.id === parsed.activeSetupId) ? parsed.activeSetupId : setups[0].id;
             searchModifierText = legacyModText;
             searchModifierEnabled = legacyModEnabled;
@@ -1145,7 +1170,9 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
         function renderAllSetups() {
             // 1. Render Tabs
             setupTabsList.innerHTML = '';
-            setups.forEach(setup => {
+            const tabsOwner = setups.find(s => s.id === activeSetupId) || setups[0];
+            const visibleGroupId = tabsOwner ? tabsOwner.groupId : null;
+            setups.filter(s => s.groupId === visibleGroupId).forEach(setup => {
                 const isActive = setup.id === activeSetupId;
                 const remainingCount = getRemainingText(setup) ? getRemainingText(setup).split(/\r?\n/).length : 0;
 
@@ -1183,6 +1210,10 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                     });
                 }
 
+                tab.addEventListener('contextmenu', (e) => {
+                    e.preventDefault();
+                    openSetupContextMenu(e.clientX, e.clientY, setup.id);
+                });
                 setupTabsList.appendChild(tab);
             });
 
@@ -1326,6 +1357,8 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             });
 
             setupsContainer.appendChild(card);
+            applyStickyItemsHeader(card);
+            renderGroupsSidebar();
 
             updateSetupTreeAndOutput(setup);
             renderHighlightedItems(setup);
@@ -1632,6 +1665,257 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             }, { passive: true });
             document.addEventListener('touchend', endDrag);
         })();
+
+        // ===== Sticky items header =====
+        function updateStickyOffset() {
+            const hdr = document.querySelector('header');
+            document.documentElement.style.setProperty('--hdr-h', (hdr ? hdr.offsetHeight : 120) + 'px');
+        }
+
+        function applyStickyItemsHeader(card) {
+            const expandBtn = card.querySelector('.setup-expand-all-btn');
+            if (!expandBtn) return;
+            const header = expandBtn.parentElement.parentElement;
+            const itemsCard = header.parentElement;
+            itemsCard.classList.remove('overflow-hidden');
+            itemsCard.style.overflow = 'clip'; // clip (unlike hidden) does not break position: sticky
+            header.style.position = 'sticky';
+            header.style.top = 'var(--hdr-h, 120px)';
+            header.style.zIndex = '20';
+            header.style.backgroundColor = '#f8fafc';
+            updateStickyOffset();
+        }
+
+        window.addEventListener('resize', updateStickyOffset);
+        (function watchHeaderHeight() {
+            const hdr = document.querySelector('header');
+            if (hdr && window.ResizeObserver) new ResizeObserver(updateStickyOffset).observe(hdr);
+            updateStickyOffset();
+        })();
+
+        // ===== Groups =====
+        let groupsSidebarOpen = false;
+
+        function getActiveGroupId() {
+            const a = setups.find(s => s.id === activeSetupId);
+            return a && a.groupId ? a.groupId : groups[0].id;
+        }
+
+        function setupLineCount(s) {
+            const t = getRemainingText(s);
+            return t ? t.split(/\r?\n/).length : 0;
+        }
+
+        function setGroupsSidebar(open) {
+            groupsSidebarOpen = open;
+            const el = document.getElementById('groupsSidebar');
+            el.style.display = open ? 'flex' : 'none';
+            if (open) {
+                updateStickyOffset();
+                renderGroupsSidebar();
+            }
+        }
+
+        function createGroup(name) {
+            const clean = (name || '').trim();
+            if (!clean) return null;
+            const g = { id: 'g_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name: clean, collapsed: false };
+            groups.push(g);
+            return g;
+        }
+
+        function moveSetupToGroup(setupId, groupId) {
+            const s = setups.find(x => x.id === setupId);
+            const g = groups.find(x => x.id === groupId);
+            if (!s || !g || s.groupId === groupId) return;
+            s.groupId = groupId;
+            g.collapsed = false;
+            saveStateToStorage();
+            renderAllSetups();
+            showToast('Moved ' + s.title + ' to ' + g.name);
+        }
+
+        function closeSetupContextMenu() {
+            const m = document.getElementById('setupCtxMenu');
+            if (m) m.remove();
+        }
+
+        function openSetupContextMenu(x, y, setupId) {
+            closeSetupContextMenu();
+            const s = setups.find(t => t.id === setupId);
+            if (!s) return;
+            const menu = document.createElement('div');
+            menu.id = 'setupCtxMenu';
+            menu.className = 'fixed z-50 bg-white border border-slate-200 rounded-xl shadow-xl py-1 w-60 text-sm';
+
+            const title = document.createElement('div');
+            title.className = 'px-3 py-1.5 text-xs font-semibold text-slate-500 truncate';
+            title.textContent = 'Move "' + s.title + '" to group';
+            menu.appendChild(title);
+
+            groups.forEach(g => {
+                const current = g.id === s.groupId;
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 ' +
+                    (current ? 'text-slate-400 cursor-default' : 'text-slate-700 hover:bg-indigo-50 cursor-pointer');
+                const nameEl = document.createElement('span');
+                nameEl.className = 'truncate';
+                nameEl.textContent = g.name;
+                const mark = document.createElement('span');
+                mark.textContent = current ? '✓' : '';
+                b.appendChild(nameEl);
+                b.appendChild(mark);
+                if (!current) {
+                    b.addEventListener('click', () => {
+                        closeSetupContextMenu();
+                        moveSetupToGroup(s.id, g.id);
+                    });
+                }
+                menu.appendChild(b);
+            });
+
+            const nb = document.createElement('button');
+            nb.type = 'button';
+            nb.className = 'w-full text-left px-3 py-1.5 mt-1 border-t border-slate-100 text-indigo-600 hover:bg-indigo-50 cursor-pointer';
+            nb.textContent = '+ New group…';
+            nb.addEventListener('click', () => {
+                closeSetupContextMenu();
+                const g = createGroup(prompt('New group name'));
+                if (g) moveSetupToGroup(s.id, g.id);
+            });
+            menu.appendChild(nb);
+
+            document.body.appendChild(menu);
+            menu.style.left = Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+            menu.style.top = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8)) + 'px';
+        }
+
+        function renderGroupsSidebar() {
+            const list = document.getElementById('groupsList');
+            if (!list) return;
+            list.innerHTML = '';
+
+            groups.forEach(g => {
+                const members = setups.filter(s => s.groupId === g.id);
+                const wrap = document.createElement('div');
+                wrap.className = 'mb-2';
+
+                const head = document.createElement('div');
+                head.className = 'flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 cursor-pointer select-none';
+
+                const arrow = document.createElement('span');
+                arrow.className = 'text-xs text-slate-500 w-3';
+                arrow.textContent = g.collapsed ? '▸' : '▾';
+                const name = document.createElement('span');
+                name.className = 'flex-1 truncate text-sm font-semibold text-slate-800';
+                name.textContent = g.name;
+                const count = document.createElement('span');
+                count.className = 'text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700';
+                count.textContent = String(members.length);
+                head.appendChild(arrow);
+                head.appendChild(name);
+                head.appendChild(count);
+
+                const mkBtn = (text, tip, fn) => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.title = tip;
+                    b.textContent = text;
+                    b.className = 'px-1.5 rounded text-slate-400 hover:text-slate-800 hover:bg-slate-200 cursor-pointer';
+                    b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+                    head.appendChild(b);
+                };
+
+                mkBtn('+', 'New setup in this group', () => {
+                    const ns = createSetupState('');
+                    ns.groupId = g.id;
+                    g.collapsed = false;
+                    setups.push(ns);
+                    activeSetupId = ns.id;
+                    saveStateToStorage();
+                    renderAllSetups();
+                    showToast('Created ' + ns.title + ' in ' + g.name);
+                });
+                mkBtn('✎', 'Rename group', () => {
+                    const n = prompt('Rename group', g.name);
+                    if (n && n.trim()) {
+                        g.name = n.trim();
+                        saveStateToStorage();
+                        renderGroupsSidebar();
+                    }
+                });
+                mkBtn('✕', 'Delete group', () => {
+                    if (groups.length < 2) { showToast('At least one group is required.'); return; }
+                    const target = groups.find(x => x.id !== g.id);
+                    if (!confirm('Delete group "' + g.name + '"?\nIts setups move to "' + target.name + '".')) return;
+                    setups.forEach(s => { if (s.groupId === g.id) s.groupId = target.id; });
+                    groups = groups.filter(x => x.id !== g.id);
+                    saveStateToStorage();
+                    renderAllSetups();
+                });
+
+                head.addEventListener('click', () => {
+                    g.collapsed = !g.collapsed;
+                    saveStateToStorage();
+                    renderGroupsSidebar();
+                });
+                wrap.appendChild(head);
+
+                if (!g.collapsed) {
+                    if (members.length === 0) {
+                        const empty = document.createElement('div');
+                        empty.className = 'ml-4 mt-1 px-2.5 py-1.5 text-xs text-slate-400';
+                        empty.textContent = 'Empty. Right-click a setup to move it here, or press +.';
+                        wrap.appendChild(empty);
+                    }
+                    members.forEach(s => {
+                        const active = s.id === activeSetupId;
+                        const row = document.createElement('div');
+                        row.className = 'flex items-center justify-between gap-2 ml-4 mt-1 px-2.5 py-1.5 rounded-lg text-sm cursor-pointer ' +
+                            (active ? 'bg-indigo-50 text-indigo-700 font-medium' : 'text-slate-700 hover:bg-slate-100');
+                        const t = document.createElement('span');
+                        t.className = 'truncate';
+                        t.textContent = s.title;
+                        const c = document.createElement('span');
+                        c.className = 'text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600';
+                        c.textContent = String(setupLineCount(s));
+                        row.appendChild(t);
+                        row.appendChild(c);
+                        row.addEventListener('click', () => {
+                            activeSetupId = s.id;
+                            renderAllSetups();
+                            saveStateToStorage();
+                        });
+                        row.addEventListener('contextmenu', (e) => {
+                            e.preventDefault();
+                            openSetupContextMenu(e.clientX, e.clientY, s.id);
+                        });
+                        wrap.appendChild(row);
+                    });
+                }
+                list.appendChild(wrap);
+            });
+        }
+
+        document.getElementById('groupsToggleBtn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            setGroupsSidebar(!groupsSidebarOpen);
+        });
+        document.getElementById('groupsCloseBtn').addEventListener('click', () => setGroupsSidebar(false));
+        document.getElementById('groupsAddBtn').addEventListener('click', () => {
+            const g = createGroup(prompt('New group name'));
+            if (g) {
+                saveStateToStorage();
+                renderGroupsSidebar();
+            }
+        });
+        document.addEventListener('mousedown', (e) => {
+            if (!e.target.closest('#setupCtxMenu')) closeSetupContextMenu();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeSetupContextMenu();
+        });
 
         // Initialize app immediately whether DOMContentLoaded has fired or not
         async function initApp() {
