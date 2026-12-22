@@ -2168,6 +2168,12 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 const own = document.createElement('span');
                 own.className = 'text-[10px] opacity-60 whitespace-nowrap';
                 own.textContent = s.title;
+                own.title = 'Open ' + s.title;
+                own.className = 'text-[10px] opacity-60 hover:opacity-100 hover:underline whitespace-nowrap cursor-pointer';
+                own.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    hfGoToSetup(s.id);
+                });
                 chip.appendChild(own);
                 const x = document.createElement('button');
                 x.type = 'button';
@@ -2250,6 +2256,10 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                     lab.className = 'text-xs font-semibold text-slate-500 mb-1.5';
                     const mod = (s.searchModifierEnabled && (s.searchModifierText || '').trim()) ? (s.searchModifierText || '').trim() : '';
                     lab.textContent = hfOwnerLabel(s) + (mod ? '  ·  modifier: ' + mod : '');
+                    lab.title = 'Open ' + s.title;
+                    lab.style.display = 'inline-block';
+                    lab.classList.add('cursor-pointer', 'hover:text-indigo-600', 'hover:underline');
+                    lab.addEventListener('click', () => hfGoToSetup(s.id));
                     const row = document.createElement('div');
                     row.className = 'flex flex-wrap gap-1.5';
                     items.forEach(t => row.appendChild(makeHfChip(s, t, 'pool', null)));
@@ -2419,6 +2429,33 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             applyViewMode();
             window.scrollTo(0, 0);
         });
+        function hfGoToSetup(setupId) {
+            if (!setups.some(s => s.id === setupId)) return;
+            viewMode = 'setup';
+            activeSetupId = setupId;
+            renderAllSetups();
+            saveStateToStorage();
+            window.scrollTo(0, 0);
+        }
+
+        // Left-click Search / Image Search = with the modifier (as before).
+        // Right-click = the selected text only, no modifier (even if one is enabled; a temporary modifier is left untouched).
+        (function plainSearchOnRightClick() {
+            const selSearch = document.getElementById('selSearchBtn');
+            const selImage = document.getElementById('selImageSearchBtn');
+            const tip = 'Click: search with modifier · Right-click: search without it';
+            selSearch.title = tip;
+            selImage.title = tip;
+            const plain = (url) => (e) => {
+                e.preventDefault();
+                if (!currentSelectedText) return;
+                window.open(url + encodeURIComponent(currentSelectedText), '_blank', 'noopener,noreferrer');
+                selectionToolbar.classList.add('hidden');
+            };
+            selSearch.addEventListener('contextmenu', plain('https://www.google.com/search?q='));
+            selImage.addEventListener('contextmenu', plain('https://www.google.com/search?tbm=isch&q='));
+        })();
+
         // any tab / New Setup click leaves the Highlighted Field and goes back to the setups
         setupTabsList.addEventListener('click', () => { viewMode = 'setup'; }, true);
         ['addSetupHeaderBtn', 'addSetupTabBtn'].forEach(id => {
