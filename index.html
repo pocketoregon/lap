@@ -161,6 +161,7 @@
 
     <!-- Main Workspace -->
     <main class="flex-1 max-w-[1500px] w-full mx-auto px-4 sm:px-6 py-4">
+        <div id="highlightedFieldView" class="hidden"></div>
         <div id="setupsContainer" class="space-y-4"><section data-setup-id="setup_1797704815395_2" class="space-y-4">
                 <!-- Input Card -->
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -251,6 +252,12 @@ this time subaru choose to pass trial 2 first and before that invited for secoun
                 <button id="groupsAddBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 transition cursor-pointer">+ New group</button>
                 <button id="groupsCloseBtn" type="button" title="Close" class="px-1.5 py-0.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
             </div>
+        </div>
+        <div class="p-2 border-b border-slate-100">
+            <button id="hfOpenBtn" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-sm font-semibold transition cursor-pointer">
+                <span>✦ Highlighted Field</span>
+                <span id="hfOpenCount" class="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-200 text-amber-900">0</span>
+            </button>
         </div>
         <div id="groupsList" class="flex-1 overflow-y-auto p-2"></div>
         <div class="px-4 py-2.5 border-t border-slate-100 text-[11px] text-slate-400">Right-click a setup (here or in the tabs) to move it to another group.</div>
@@ -345,6 +352,7 @@ this time subaru choose to pass trial 2 first and before that invited for secoun
         // Application State
         let setups = [];
 let groups = [{ id: 'g_default', name: 'General', collapsed: false }];
+let textGroups = []; // [{ id, name, items: [{ setupId, text }] }]
         let setupCounter = 1;
         let activeSetupId = null;
         let activeModalSetupId = null;
@@ -504,6 +512,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
 
         function buildSerializedPayload() {
             return JSON.stringify({
+                textGroups,
                 groups,
                 setups,
                 setupCounter,
@@ -528,6 +537,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 searchModifierEnabled: s.searchModifierEnabled !== undefined ? Boolean(s.searchModifierEnabled) : legacyModEnabled
             }));
             setupCounter = parsed.setupCounter || (setups.length + 1);
+            textGroups = Array.isArray(parsed.textGroups) ? parsed.textGroups : [];
             groups = (Array.isArray(parsed.groups) && parsed.groups.length)
                 ? parsed.groups
                 : [{ id: 'g_default', name: 'General', collapsed: false }];
@@ -821,6 +831,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                     } else {
                         const idx = setup.highlightedItems.indexOf(item);
                         if (idx !== -1) setup.highlightedItems[idx] = newText;
+                        renameTextGroupItem(setup.id, item, newText);
                         if (setup.highlightColors && setup.highlightColors[item]) {
                             setup.highlightColors[newText] = setup.highlightColors[item];
                             delete setup.highlightColors[item];
@@ -1359,6 +1370,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
 
             setupsContainer.appendChild(card);
             applyStickyItemsHeader(card);
+            applyViewMode();
             renderGroupsSidebar();
 
             updateSetupTreeAndOutput(setup);
@@ -1389,8 +1401,10 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 return `${text} ${tempSearchModifierText.trim()}`;
             }
             const active = getActiveSetup();
-            const mod = active ? (active.searchModifierText || '').trim() : searchModifierText.trim();
-            const enabled = active ? Boolean(active.searchModifierEnabled) : searchModifierEnabled;
+            const ownerSetup = window.hfSelectionOwner ? setups.find(s => s.id === window.hfSelectionOwner) : null;
+            const src = ownerSetup || active;
+            const mod = src ? (src.searchModifierText || '').trim() : searchModifierText.trim();
+            const enabled = src ? Boolean(src.searchModifierEnabled) : searchModifierEnabled;
             if (enabled && mod) {
                 return `${text} ${mod}`;
             }
@@ -1416,6 +1430,14 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             }
 
             currentSelectedText = text;
+            try {
+                const an = selection.anchorNode;
+                const anEl = an && (an.nodeType === 1 ? an : an.parentElement);
+                const ownerEl = anEl && anEl.closest ? anEl.closest('[data-owner-setup]') : null;
+                window.hfSelectionOwner = ownerEl ? ownerEl.getAttribute('data-owner-setup') : null;
+            } catch (err) {
+                window.hfSelectionOwner = null;
+            }
             try {
                 const range = selection.getRangeAt(0);
                 const rect = range.getBoundingClientRect();
@@ -1738,6 +1760,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             const el = document.getElementById('groupsSidebar');
             el.style.transform = open ? 'translateX(0)' : 'translateX(-105%)';
             el.style.visibility = open ? 'visible' : 'hidden';
+            updateHfOpenCount();
             if (open) {
                 updateStickyOffset();
                 renderGroupsSidebar();
@@ -1872,6 +1895,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                     ns.groupId = g.id;
                     g.collapsed = false;
                     setups.push(ns);
+                    viewMode = 'setup';
                     activeSetupId = ns.id;
                     setGroupsSidebar(false);
                     saveStateToStorage();
@@ -1924,6 +1948,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                         row.appendChild(t);
                         row.appendChild(c);
                         row.addEventListener('click', () => {
+                            viewMode = 'setup';
                             activeSetupId = s.id;
                             setGroupsSidebar(false);
                             renderAllSetups();
@@ -1957,6 +1982,453 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
         });
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') closeSetupContextMenu();
+        });
+
+        // ===== Highlighted Field: all highlights from all setups + Text Grouping =====
+        let viewMode = 'setup';
+        let hfFilter = '';
+        let hfDrag = null;
+
+        function hfKey(setupId, text) { return setupId + '\u0001' + text; }
+
+        function hfBucketOf(setupId, text) {
+            return textGroups.find(b => b.items.some(it => it.setupId === setupId && it.text === text)) || null;
+        }
+
+        function hfTotalCount() {
+            return setups.reduce((n, s) => n + (Array.isArray(s.highlightedItems) ? s.highlightedItems.length : 0), 0);
+        }
+
+        function updateHfOpenCount() {
+            const el = document.getElementById('hfOpenCount');
+            if (el) el.textContent = String(hfTotalCount());
+        }
+
+        function hfOwnerLabel(s) {
+            const g = groups.find(x => x.id === s.groupId);
+            return (g ? g.name + ' › ' : '') + s.title;
+        }
+
+        // drop references to highlights that were deleted (or whose setup was closed)
+        function hfPrune() {
+            let changed = false;
+            textGroups.forEach(b => {
+                const before = b.items.length;
+                b.items = b.items.filter(it => {
+                    const s = setups.find(x => x.id === it.setupId);
+                    return s && Array.isArray(s.highlightedItems) && s.highlightedItems.includes(it.text);
+                });
+                if (b.items.length !== before) changed = true;
+            });
+            if (changed) saveStateToStorage();
+        }
+
+        function renameTextGroupItem(setupId, oldText, newText) {
+            textGroups.forEach(b => b.items.forEach(it => {
+                if (it.setupId === setupId && it.text === oldText) it.text = newText;
+            }));
+        }
+
+        function hfRemoveFromBuckets(setupId, text) {
+            textGroups.forEach(b => {
+                b.items = b.items.filter(it => !(it.setupId === setupId && it.text === text));
+            });
+        }
+
+        function createTextGroup(name) {
+            const clean = (name || '').trim();
+            if (!clean) return null;
+            const b = { id: 'tg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name: clean, items: [] };
+            textGroups.push(b);
+            return b;
+        }
+
+        // move (or add) one highlight into a text group; beforeKey = insert before that item
+        function hfAssign(setupId, text, bucketId, beforeKey) {
+            hfRemoveFromBuckets(setupId, text);
+            const b = textGroups.find(x => x.id === bucketId);
+            if (!b) { saveStateToStorage(); renderHighlightedField(); return; }
+            let idx = b.items.length;
+            if (beforeKey) {
+                const i = b.items.findIndex(it => hfKey(it.setupId, it.text) === beforeKey);
+                if (i !== -1) idx = i;
+            }
+            b.items.splice(idx, 0, { setupId, text });
+            saveStateToStorage();
+            renderHighlightedField();
+        }
+
+        function applyViewMode() {
+            const hf = document.getElementById('highlightedFieldView');
+            const inHf = viewMode === 'highlights';
+            if (hf) hf.classList.toggle('hidden', !inHf);
+            setupsContainer.style.display = inHf ? 'none' : '';
+            floatingHighlightsWrapper.style.display = inHf ? 'none' : '';
+            const btn = document.getElementById('hfOpenBtn');
+            if (btn) btn.style.boxShadow = inHf ? '0 0 0 2px #f59e0b' : '';
+            if (inHf) renderHighlightedField();
+        }
+
+        function closeHfMenu() {
+            const m = document.getElementById('hfCtxMenu');
+            if (m) m.remove();
+        }
+
+        function openHfMenu(x, y, s, text) {
+            closeHfMenu();
+            const cur = hfBucketOf(s.id, text);
+            const menu = document.createElement('div');
+            menu.id = 'hfCtxMenu';
+            menu.className = 'fixed z-50 bg-white border border-slate-200 rounded-xl shadow-xl py-1 w-60 text-sm';
+
+            const head = document.createElement('div');
+            head.className = 'px-3 py-1.5 text-xs font-semibold text-slate-500 truncate';
+            head.textContent = 'Sort into text group';
+            menu.appendChild(head);
+
+            textGroups.forEach(b => {
+                const isCur = cur && cur.id === b.id;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 ' +
+                    (isCur ? 'text-slate-400 cursor-default' : 'text-slate-700 hover:bg-indigo-50 cursor-pointer');
+                const n = document.createElement('span');
+                n.className = 'truncate';
+                n.textContent = b.name;
+                const mark = document.createElement('span');
+                mark.textContent = isCur ? '✓' : '';
+                btn.appendChild(n);
+                btn.appendChild(mark);
+                if (!isCur) btn.addEventListener('click', () => { closeHfMenu(); hfAssign(s.id, text, b.id, null); });
+                menu.appendChild(btn);
+            });
+
+            if (cur) {
+                const rm = document.createElement('button');
+                rm.type = 'button';
+                rm.className = 'w-full text-left px-3 py-1.5 mt-1 border-t border-slate-100 text-rose-600 hover:bg-rose-50 cursor-pointer';
+                rm.textContent = 'Remove from text group';
+                rm.addEventListener('click', () => {
+                    closeHfMenu();
+                    hfRemoveFromBuckets(s.id, text);
+                    saveStateToStorage();
+                    renderHighlightedField();
+                });
+                menu.appendChild(rm);
+            }
+
+            const nb = document.createElement('button');
+            nb.type = 'button';
+            nb.className = 'w-full text-left px-3 py-1.5 mt-1 border-t border-slate-100 text-indigo-600 hover:bg-indigo-50 cursor-pointer';
+            nb.textContent = '+ New text group…';
+            nb.addEventListener('click', () => {
+                closeHfMenu();
+                const b = createTextGroup(prompt('New text group name'));
+                if (b) hfAssign(s.id, text, b.id, null);
+            });
+            menu.appendChild(nb);
+
+            document.body.appendChild(menu);
+            menu.style.left = Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+            menu.style.top = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8)) + 'px';
+        }
+
+        // mode: 'pool' (All Highlights) or 'bucket' (inside a text group)
+        function makeHfChip(s, text, mode, bucketId) {
+            const c = HL_COLORS[(s.highlightColors || {})[text]] || HL_COLORS.yellow;
+            const chip = document.createElement('div');
+            chip.className = 'inline-flex items-center gap-1.5 border rounded-lg pl-1 pr-2 py-1 text-sm max-w-full';
+            chip.style.backgroundColor = c.bg;
+            chip.style.borderColor = c.border;
+            chip.style.color = c.text;
+            chip.setAttribute('data-owner-setup', s.id); // selection inside this chip is searched with THIS setup's modifier
+
+            const handle = document.createElement('span');
+            handle.className = 'select-none cursor-grab opacity-60 hover:opacity-100 px-0.5';
+            handle.textContent = '⠿';
+            handle.title = 'Drag to sort';
+            handle.addEventListener('pointerdown', () => { chip.draggable = true; });
+            handle.addEventListener('pointerup', () => { chip.draggable = false; });
+            chip.appendChild(handle);
+
+            const label = document.createElement('span');
+            label.className = 'select-text break-words';
+            label.textContent = text;
+            chip.appendChild(label);
+
+            if (mode === 'pool') {
+                const b = hfBucketOf(s.id, text);
+                if (b) {
+                    const tag = document.createElement('span');
+                    tag.className = 'text-[10px] px-1.5 py-0.5 rounded bg-white/70 text-slate-600 whitespace-nowrap';
+                    tag.textContent = '→ ' + b.name;
+                    chip.appendChild(tag);
+                }
+            } else {
+                const own = document.createElement('span');
+                own.className = 'text-[10px] opacity-60 whitespace-nowrap';
+                own.textContent = s.title;
+                chip.appendChild(own);
+                const x = document.createElement('button');
+                x.type = 'button';
+                x.title = 'Remove from this text group';
+                x.className = 'opacity-60 hover:opacity-100 cursor-pointer';
+                x.textContent = '✕';
+                x.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    hfRemoveFromBuckets(s.id, text);
+                    saveStateToStorage();
+                    renderHighlightedField();
+                });
+                chip.appendChild(x);
+            }
+
+            chip.addEventListener('dragstart', (e) => {
+                hfDrag = { setupId: s.id, text };
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', text);
+                chip.style.opacity = '0.45';
+            });
+            chip.addEventListener('dragend', () => {
+                hfDrag = null;
+                chip.draggable = false;
+                chip.style.opacity = '';
+            });
+            chip.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                openHfMenu(e.clientX, e.clientY, s, text);
+            });
+
+            if (mode === 'bucket') {
+                // dropping on a chip inserts before / after it (reorder, or move from another group / setup)
+                chip.addEventListener('dragover', (e) => {
+                    if (!hfDrag) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const r = chip.getBoundingClientRect();
+                    const after = e.clientX > r.left + r.width / 2;
+                    chip.style.boxShadow = after ? 'inset -3px 0 0 #4f46e5' : 'inset 3px 0 0 #4f46e5';
+                });
+                chip.addEventListener('dragleave', () => { chip.style.boxShadow = ''; });
+                chip.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    chip.style.boxShadow = '';
+                    if (!hfDrag) return;
+                    if (hfDrag.setupId === s.id && hfDrag.text === text) return;
+                    const bucket = textGroups.find(x => x.id === bucketId);
+                    if (!bucket) return;
+                    const i = bucket.items.findIndex(it => it.setupId === s.id && it.text === text);
+                    const r = chip.getBoundingClientRect();
+                    const after = e.clientX > r.left + r.width / 2;
+                    let beforeKey = hfKey(s.id, text);
+                    if (after) {
+                        const nxt = bucket.items[i + 1];
+                        if (nxt && nxt.setupId === hfDrag.setupId && nxt.text === hfDrag.text) return; // already there
+                        beforeKey = nxt ? hfKey(nxt.setupId, nxt.text) : null;
+                    }
+                    hfAssign(hfDrag.setupId, hfDrag.text, bucketId, beforeKey);
+                });
+            }
+            return chip;
+        }
+
+        function renderHfPool() {
+            const body = document.getElementById('hfPoolBody');
+            if (!body) return;
+            body.innerHTML = '';
+            const q = hfFilter.trim().toLowerCase();
+            let shown = 0;
+
+            groups.forEach(g => {
+                setups.filter(s => s.groupId === g.id).forEach(s => {
+                    const items = (s.highlightedItems || []).filter(t => !q || t.toLowerCase().includes(q));
+                    if (!items.length) return;
+                    shown += items.length;
+                    const blk = document.createElement('div');
+                    const lab = document.createElement('div');
+                    lab.className = 'text-xs font-semibold text-slate-500 mb-1.5';
+                    const mod = (s.searchModifierEnabled && (s.searchModifierText || '').trim()) ? (s.searchModifierText || '').trim() : '';
+                    lab.textContent = hfOwnerLabel(s) + (mod ? '  ·  modifier: ' + mod : '');
+                    const row = document.createElement('div');
+                    row.className = 'flex flex-wrap gap-1.5';
+                    items.forEach(t => row.appendChild(makeHfChip(s, t, 'pool', null)));
+                    blk.appendChild(lab);
+                    blk.appendChild(row);
+                    body.appendChild(blk);
+                });
+            });
+
+            if (!shown) {
+                const empty = document.createElement('div');
+                empty.className = 'text-sm text-slate-400 text-center py-6';
+                empty.textContent = q ? 'No highlights match the filter.' : 'No highlights yet. Select text in any setup and press Highlight.';
+                body.appendChild(empty);
+            }
+        }
+
+        function renderHfBuckets() {
+            const box = document.getElementById('hfBuckets');
+            if (!box) return;
+            box.innerHTML = '';
+            if (!textGroups.length) {
+                const hint = document.createElement('div');
+                hint.className = 'text-sm text-slate-400 text-center py-6';
+                hint.textContent = 'No text groups yet. Press "+ New text group", then drag highlights here (grab the ⠿ handle) or right-click a highlight.';
+                box.appendChild(hint);
+                return;
+            }
+
+            textGroups.forEach(b => {
+                const card = document.createElement('div');
+                card.className = 'rounded-xl border border-slate-200 bg-slate-50/60';
+
+                const head = document.createElement('div');
+                head.className = 'flex items-center gap-1.5 px-3 py-2 border-b border-slate-200';
+                const name = document.createElement('span');
+                name.className = 'flex-1 truncate text-sm font-semibold text-slate-800';
+                name.textContent = b.name;
+                const cnt = document.createElement('span');
+                cnt.className = 'text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700';
+                cnt.textContent = String(b.items.length);
+                head.appendChild(name);
+                head.appendChild(cnt);
+
+                const mk = (txt, tip, fn) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.title = tip;
+                    btn.textContent = txt;
+                    btn.className = 'px-1.5 rounded text-xs text-slate-500 hover:text-slate-900 hover:bg-slate-200 cursor-pointer';
+                    btn.addEventListener('click', fn);
+                    head.appendChild(btn);
+                };
+                mk('Copy', 'Copy all texts in this group', () => {
+                    copyToClipboard(b.items.map(it => it.text).join('\n'), 'Text group copied!');
+                });
+                mk('✎', 'Rename text group', () => {
+                    const n = prompt('Rename text group', b.name);
+                    if (n && n.trim()) { b.name = n.trim(); saveStateToStorage(); renderHighlightedField(); }
+                });
+                mk('✕', 'Delete text group (highlights are kept)', () => {
+                    if (b.items.length && !confirm('Delete "' + b.name + '"? The highlights themselves are kept.')) return;
+                    textGroups = textGroups.filter(x => x.id !== b.id);
+                    saveStateToStorage();
+                    renderHighlightedField();
+                });
+                card.appendChild(head);
+
+                const body = document.createElement('div');
+                body.className = 'p-2 min-h-[56px] flex flex-wrap gap-1.5 rounded-b-xl';
+                if (!b.items.length) {
+                    const ph = document.createElement('span');
+                    ph.className = 'text-xs text-slate-400 px-1 py-2';
+                    ph.textContent = 'Drop highlights here';
+                    body.appendChild(ph);
+                }
+                b.items.forEach(it => {
+                    const s = setups.find(x => x.id === it.setupId);
+                    if (s) body.appendChild(makeHfChip(s, it.text, 'bucket', b.id));
+                });
+                body.addEventListener('dragover', (e) => {
+                    if (!hfDrag) return;
+                    e.preventDefault();
+                    body.style.outline = '2px dashed #818cf8';
+                });
+                body.addEventListener('dragleave', () => { body.style.outline = ''; });
+                body.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    body.style.outline = '';
+                    if (!hfDrag) return;
+                    hfAssign(hfDrag.setupId, hfDrag.text, b.id, null);
+                });
+                card.appendChild(body);
+                box.appendChild(card);
+            });
+        }
+
+        function renderHighlightedField() {
+            const root = document.getElementById('highlightedFieldView');
+            if (!root) return;
+            hfPrune();
+            root.innerHTML = '';
+
+            const wrap = document.createElement('div');
+            wrap.className = 'space-y-4';
+            wrap.innerHTML = `
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-amber-50/70">
+                        <div class="flex items-center gap-2">
+                            <span class="text-amber-600">✦</span>
+                            <h2 class="text-base font-semibold text-slate-800">Highlighted Field</h2>
+                            <span id="hfCount" class="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">0</span>
+                            <span class="text-xs text-slate-500 hidden sm:inline">· every highlight from every setup · select text to search it with its own setup's modifier</span>
+                        </div>
+                        <input id="hfFilterInput" type="text" placeholder="Filter highlights…" class="w-64 max-w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-4 py-3 border-b border-slate-100 bg-slate-50/70">
+                            <h3 class="text-sm font-semibold text-slate-800">All Highlights</h3>
+                        </div>
+                        <div id="hfPoolBody" class="p-3 space-y-3"></div>
+                    </div>
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
+                            <h3 class="text-sm font-semibold text-slate-800">Text Grouping</h3>
+                            <button id="hfAddBucketBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 transition cursor-pointer">+ New text group</button>
+                        </div>
+                        <div id="hfBuckets" class="p-3 space-y-3"></div>
+                    </div>
+                </div>
+            `;
+            root.appendChild(wrap);
+
+            document.getElementById('hfCount').textContent = String(hfTotalCount());
+            const filterInput = document.getElementById('hfFilterInput');
+            filterInput.value = hfFilter;
+            filterInput.addEventListener('input', () => {
+                hfFilter = filterInput.value;
+                renderHfPool(); // only the left list, so typing keeps focus
+            });
+            document.getElementById('hfAddBucketBtn').addEventListener('click', () => {
+                const b = createTextGroup(prompt('New text group name'));
+                if (b) { saveStateToStorage(); renderHighlightedField(); }
+            });
+
+            // dropping a sorted highlight back on the left list takes it out of its text group
+            const poolBody = document.getElementById('hfPoolBody');
+            poolBody.addEventListener('dragover', (e) => { if (hfDrag) e.preventDefault(); });
+            poolBody.addEventListener('drop', (e) => {
+                e.preventDefault();
+                if (!hfDrag) return;
+                hfRemoveFromBuckets(hfDrag.setupId, hfDrag.text);
+                saveStateToStorage();
+                renderHighlightedField();
+            });
+
+            renderHfPool();
+            renderHfBuckets();
+            updateHfOpenCount();
+        }
+
+        document.getElementById('hfOpenBtn').addEventListener('click', () => {
+            viewMode = 'highlights';
+            setGroupsSidebar(false);
+            applyViewMode();
+            window.scrollTo(0, 0);
+        });
+        // any tab / New Setup click leaves the Highlighted Field and goes back to the setups
+        setupTabsList.addEventListener('click', () => { viewMode = 'setup'; }, true);
+        ['addSetupHeaderBtn', 'addSetupTabBtn'].forEach(id => {
+            document.getElementById(id).addEventListener('click', () => { viewMode = 'setup'; }, true);
+        });
+        document.addEventListener('mousedown', (e) => {
+            if (!e.target.closest('#hfCtxMenu')) closeHfMenu();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeHfMenu();
         });
 
         // Initialize app immediately whether DOMContentLoaded has fired or not
