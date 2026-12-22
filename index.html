@@ -770,6 +770,49 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
         };
         let hlPaletteEl = null;
 
+        function startEditHighlight(chip, setup, item) {
+            const span = chip.querySelector('span');
+            if (!span) return;
+            span.contentEditable = 'true';
+            span.style.outline = '2px solid rgba(79,70,229,0.45)';
+            span.style.borderRadius = '4px';
+            span.style.padding = '0 3px';
+            span.focus();
+            const range = document.createRange();
+            range.selectNodeContents(span);
+            range.collapse(false); // caret at the end (no selection, so the selection toolbar stays hidden)
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+
+            let done = false;
+            const finish = (commit) => {
+                if (done) return;
+                done = true;
+                const newText = span.textContent.trim();
+                if (commit && newText && newText !== item) {
+                    if (setup.highlightedItems.includes(newText)) {
+                        showToast('Already in Highlighted Items.');
+                    } else {
+                        const idx = setup.highlightedItems.indexOf(item);
+                        if (idx !== -1) setup.highlightedItems[idx] = newText;
+                        if (setup.highlightColors && setup.highlightColors[item]) {
+                            setup.highlightColors[newText] = setup.highlightColors[item];
+                            delete setup.highlightColors[item];
+                        }
+                        saveStateToStorage();
+                    }
+                }
+                renderHighlightedItems(setup);
+                lucide.createIcons();
+            };
+            span.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(true); }
+                else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+            });
+            span.addEventListener('blur', () => finish(true));
+        }
+
         function closeHighlightPalette() {
             if (hlPaletteEl) { hlPaletteEl.remove(); hlPaletteEl = null; }
         }
@@ -806,10 +849,27 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 });
                 pal.appendChild(b);
             });
+            const sep = document.createElement('div');
+            sep.style.cssText = 'width:1px;height:18px;background:#475569;';
+            pal.appendChild(sep);
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.title = 'Edit text';
+            editBtn.style.cssText = 'display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;color:#e2e8f0;cursor:pointer;';
+            editBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg>';
+            editBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                closeHighlightPalette();
+                startEditHighlight(chip, setup, item);
+            });
+            pal.appendChild(editBtn);
             document.body.appendChild(pal);
             const r = chip.getBoundingClientRect();
             pal.style.left = Math.max(8, Math.min(window.innerWidth - pal.offsetWidth - 8, r.left)) + 'px';
-            pal.style.top = Math.max(8, r.top - pal.offsetHeight - 6) + 'px';
+            const belowTop = r.bottom + 6;
+            pal.style.top = (belowTop + pal.offsetHeight > window.innerHeight - 8
+                ? Math.max(8, r.top - pal.offsetHeight - 6)
+                : belowTop) + 'px';
             hlPaletteEl = pal;
         }
 
@@ -839,7 +899,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 chip.style.color = hc.text;
                 chip.title = 'Click to choose a color';
                 chip.addEventListener('click', (e) => {
-                    if (e.target.closest('.remove-highlight-btn')) return;
+                    if (e.target.closest('.remove-highlight-btn') || e.target.closest('[contenteditable="true"]')) return;
                     openHighlightPalette(chip, setup, item);
                 });
                 chip.innerHTML = `
@@ -1363,8 +1423,12 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             if (!currentSelectedText) return;
             const setup = setups.find(s => s.id === activeSetupId);
             if (!setup) return;
-            if (!setup.highlightedItems.includes(currentSelectedText)) {
-                setup.highlightedItems.push(currentSelectedText);
+            const hlText = (tempSearchModifierText && tempSearchModifierText.trim())
+                ? buildSearchQuery(currentSelectedText)
+                : currentSelectedText;
+            consumeTempSearchModifier();
+            if (!setup.highlightedItems.includes(hlText)) {
+                setup.highlightedItems.push(hlText);
                 renderHighlightedItems(setup);
                 saveStateToStorage();
                 lucide.createIcons();
@@ -1447,7 +1511,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 } else {
                     tempSearchModifierText = selected;
                     updateModifierUI();
-                    showToast(`Temporary modifier: "${selected}" (next search only)`);
+                    showToast(`Temporary modifier: "${selected}" (next search or highlight only)`);
                 }
             }
         });
