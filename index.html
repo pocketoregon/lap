@@ -376,6 +376,7 @@ this time subaru choose to pass trial 2 first and before that invited for secoun
         let setups = [];
 let groups = [{ id: 'g_default', name: 'General', collapsed: false }];
 let textGroups = []; // [{ id, name, items: [{ setupId, text }] }]
+let miscItems = [];  // [{ id, title, groupName, deletedAt, notes, highlights: [{ text, color }] }]
         let setupCounter = 1;
         let activeSetupId = null;
         let activeModalSetupId = null;
@@ -535,6 +536,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
 
         function buildSerializedPayload() {
             return JSON.stringify({
+                miscItems,
                 textGroups,
                 groups,
                 setups,
@@ -561,6 +563,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             }));
             setupCounter = parsed.setupCounter || (setups.length + 1);
             textGroups = Array.isArray(parsed.textGroups) ? parsed.textGroups : [];
+            miscItems = Array.isArray(parsed.miscItems) ? parsed.miscItems : [];
             groups = (Array.isArray(parsed.groups) && parsed.groups.length)
                 ? parsed.groups
                 : [{ id: 'g_default', name: 'General', collapsed: false }];
@@ -1235,6 +1238,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                     closeBtn.addEventListener('click', (e) => {
                         e.stopPropagation();
                         const closingIndex = setups.findIndex(s => s.id === setup.id);
+                        archiveSetupToMisc(setup);
                         setups = setups.filter(s => s.id !== setup.id);
                         if (activeSetupId === setup.id) {
                             const nextSetup = setups[Math.max(0, closingIndex - 1)];
@@ -2419,6 +2423,10 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                     </div>
                 </div>
             `;
+            const miscCard = document.createElement('div');
+            miscCard.id = 'hfMisc';
+            miscCard.className = 'bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden';
+            wrap.appendChild(miscCard);
             root.appendChild(wrap);
 
             document.getElementById('hfCount').textContent = String(hfTotalCount());
@@ -2446,6 +2454,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
 
             renderHfPool();
             renderHfBuckets();
+            renderHfMisc();
             updateHfOpenCount();
         }
 
@@ -2569,6 +2578,141 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && notesOpen) setNotesDrawer(false);
         });
+
+        function archiveSetupToMisc(setup) {
+            const hl = Array.isArray(setup.highlightedItems) ? setup.highlightedItems : [];
+            const notes = (setup.notes || '').trim();
+            if (!hl.length && !notes) return; // nothing worth keeping
+            const g = groups.find(x => x.id === setup.groupId);
+            miscItems.push({
+                id: 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                title: setup.title,
+                groupName: g ? g.name : '',
+                deletedAt: Date.now(),
+                notes: setup.notes || '',
+                highlights: hl.map(t => ({ text: t, color: (setup.highlightColors || {})[t] || null }))
+            });
+            showToast('Highlights and notes of ' + setup.title + ' moved to Miscellaneous.');
+        }
+
+        function renderHfMisc() {
+            const card = document.getElementById('hfMisc');
+            if (!card) return;
+            card.innerHTML = '';
+
+            const head = document.createElement('div');
+            head.className = 'px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center gap-2';
+            const h = document.createElement('h3');
+            h.className = 'text-sm font-semibold text-slate-800';
+            h.textContent = 'Miscellaneous';
+            const cnt = document.createElement('span');
+            cnt.className = 'text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600';
+            cnt.textContent = String(miscItems.length);
+            const hint = document.createElement('span');
+            hint.className = 'text-xs text-slate-400';
+            hint.textContent = '· highlights and notes of deleted setups';
+            head.appendChild(h);
+            head.appendChild(cnt);
+            head.appendChild(hint);
+            card.appendChild(head);
+
+            const body = document.createElement('div');
+            body.className = 'p-3 space-y-3';
+            card.appendChild(body);
+
+            if (!miscItems.length) {
+                const empty = document.createElement('div');
+                empty.className = 'text-sm text-slate-400 text-center py-6';
+                empty.textContent = 'Nothing here yet. When you delete a setup, its highlights and notes are kept here.';
+                body.appendChild(empty);
+                return;
+            }
+
+            miscItems.slice().reverse().forEach(m => {
+                const box = document.createElement('div');
+                box.className = 'rounded-xl border border-slate-200 bg-slate-50/60';
+
+                const top = document.createElement('div');
+                top.className = 'flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-slate-200';
+                const title = document.createElement('span');
+                title.className = 'text-sm font-semibold text-slate-800';
+                title.textContent = m.title;
+                const meta = document.createElement('span');
+                meta.className = 'flex-1 text-xs text-slate-400';
+                meta.textContent = (m.groupName ? 'from ' + m.groupName + ' · ' : '') + 'deleted ' + new Date(m.deletedAt).toLocaleString();
+                top.appendChild(title);
+                top.appendChild(meta);
+
+                const mk = (txt, tip, fn) => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.title = tip;
+                    b.textContent = txt;
+                    b.className = 'px-1.5 rounded text-xs text-slate-500 hover:text-slate-900 hover:bg-slate-200 cursor-pointer';
+                    b.addEventListener('click', fn);
+                    top.appendChild(b);
+                };
+                mk('Copy', 'Copy highlights and notes', () => {
+                    const lines = m.highlights.map(x => x.text);
+                    const out = m.title + '\n' + lines.join('\n') + (m.notes ? '\n\nNotes:\n' + m.notes : '');
+                    copyToClipboard(out, 'Copied!');
+                });
+                mk('Restore as setup', 'Create a new setup with these highlights and notes (the outline text itself is not kept)', () => {
+                    const g = groups.find(x => x.name === m.groupName) || groups[0];
+                    const ns = createSetupState('');
+                    ns.title = m.title;
+                    ns.groupId = g.id;
+                    ns.highlightedItems = m.highlights.map(x => x.text);
+                    ns.highlightColors = {};
+                    m.highlights.forEach(x => { if (x.color) ns.highlightColors[x.text] = x.color; });
+                    ns.notes = m.notes || '';
+                    setups.push(ns);
+                    miscItems = miscItems.filter(x => x.id !== m.id);
+                    viewMode = 'setup';
+                    activeSetupId = ns.id;
+                    saveStateToStorage();
+                    renderAllSetups();
+                    showToast('Restored ' + ns.title);
+                });
+                mk('✕', 'Delete forever', () => {
+                    if (!confirm('Delete these saved highlights and notes of "' + m.title + '" forever?')) return;
+                    miscItems = miscItems.filter(x => x.id !== m.id);
+                    saveStateToStorage();
+                    renderHighlightedField();
+                });
+                box.appendChild(top);
+
+                const inner = document.createElement('div');
+                inner.className = 'p-2.5 space-y-2';
+                if (m.highlights.length) {
+                    const row = document.createElement('div');
+                    row.className = 'flex flex-wrap gap-1.5';
+                    m.highlights.forEach(x => {
+                        const c = HL_COLORS[x.color] || HL_COLORS.yellow;
+                        const chip = document.createElement('div');
+                        chip.className = 'inline-flex items-center border rounded-lg px-2 py-1 text-sm max-w-full select-text break-words';
+                        chip.style.backgroundColor = c.bg;
+                        chip.style.borderColor = c.border;
+                        chip.style.color = c.text;
+                        chip.textContent = x.text;
+                        row.appendChild(chip);
+                    });
+                    inner.appendChild(row);
+                }
+                if ((m.notes || '').trim()) {
+                    const nl = document.createElement('div');
+                    nl.className = 'text-xs font-semibold text-slate-500';
+                    nl.textContent = 'Notes';
+                    const nt = document.createElement('div');
+                    nt.className = 'whitespace-pre-wrap break-words text-sm text-slate-700 bg-white border border-slate-200 rounded-lg p-2.5 select-text';
+                    nt.textContent = m.notes;
+                    inner.appendChild(nl);
+                    inner.appendChild(nt);
+                }
+                box.appendChild(inner);
+                body.appendChild(box);
+            });
+        }
 
         // any tab / New Setup click leaves the Highlighted Field and goes back to the setups
         setupTabsList.addEventListener('click', () => { viewMode = 'setup'; }, true);
