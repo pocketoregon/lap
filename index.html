@@ -1432,7 +1432,9 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             }
             const active = getActiveSetup();
             const ownerSetup = window.hfSelectionOwner ? setups.find(s => s.id === window.hfSelectionOwner) : null;
-            const src = ownerSetup || active;
+            const miscOwner = window.hfSelectionMisc ? miscItems.find(x => x.id === window.hfSelectionMisc) : null;
+            const miscSrc = miscOwner ? { searchModifierText: miscOwner.modifier || '', searchModifierEnabled: Boolean(miscOwner.modifierEnabled) } : null;
+            const src = ownerSetup || miscSrc || active;
             const mod = src ? (src.searchModifierText || '').trim() : searchModifierText.trim();
             const enabled = src ? Boolean(src.searchModifierEnabled) : searchModifierEnabled;
             if (enabled && mod) {
@@ -1465,8 +1467,11 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 const anEl = an && (an.nodeType === 1 ? an : an.parentElement);
                 const ownerEl = anEl && anEl.closest ? anEl.closest('[data-owner-setup]') : null;
                 window.hfSelectionOwner = ownerEl ? ownerEl.getAttribute('data-owner-setup') : null;
+                const miscEl = anEl && anEl.closest ? anEl.closest('[data-owner-misc]') : null;
+                window.hfSelectionMisc = miscEl ? miscEl.getAttribute('data-owner-misc') : null;
             } catch (err) {
                 window.hfSelectionOwner = null;
+                window.hfSelectionMisc = null;
             }
             try {
                 const range = selection.getRangeAt(0);
@@ -2588,6 +2593,8 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 id: 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
                 title: setup.title,
                 groupName: g ? g.name : '',
+                modifier: setup.searchModifierText || '',
+                modifierEnabled: Boolean(setup.searchModifierEnabled),
                 deletedAt: Date.now(),
                 notes: setup.notes || '',
                 highlights: hl.map(t => ({ text: t, color: (setup.highlightColors || {})[t] || null }))
@@ -2666,6 +2673,8 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                     ns.highlightColors = {};
                     m.highlights.forEach(x => { if (x.color) ns.highlightColors[x.text] = x.color; });
                     ns.notes = m.notes || '';
+                    ns.searchModifierText = m.modifier || '';
+                    ns.searchModifierEnabled = Boolean(m.modifierEnabled && (m.modifier || '').trim());
                     setups.push(ns);
                     miscItems = miscItems.filter(x => x.id !== m.id);
                     viewMode = 'setup';
@@ -2684,6 +2693,38 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
 
                 const inner = document.createElement('div');
                 inner.className = 'p-2.5 space-y-2';
+
+                const modRow = document.createElement('div');
+                modRow.className = 'flex flex-wrap items-center gap-2';
+                const modChk = document.createElement('input');
+                modChk.type = 'checkbox';
+                modChk.className = 'rounded border-slate-300 text-indigo-600 focus:ring-indigo-500';
+                modChk.checked = Boolean(m.modifierEnabled);
+                modChk.title = 'Use this modifier when searching';
+                const modLbl = document.createElement('span');
+                modLbl.className = 'text-xs font-semibold text-slate-500';
+                modLbl.textContent = 'Search modifier';
+                const modInp = document.createElement('input');
+                modInp.type = 'text';
+                modInp.placeholder = 'e.g. png, wallpaper, meaning';
+                modInp.value = m.modifier || '';
+                modInp.className = 'flex-1 min-w-[160px] px-2.5 py-1 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500';
+                modInp.addEventListener('input', () => {
+                    m.modifier = modInp.value;
+                    if (modInp.value.trim() && !m.modifierEnabled) {
+                        m.modifierEnabled = true;
+                        modChk.checked = true;
+                    }
+                    saveStateToStorage();
+                });
+                modChk.addEventListener('change', () => {
+                    m.modifierEnabled = modChk.checked;
+                    saveStateToStorage();
+                });
+                modRow.appendChild(modChk);
+                modRow.appendChild(modLbl);
+                modRow.appendChild(modInp);
+                inner.appendChild(modRow);
                 if (m.highlights.length) {
                     const row = document.createElement('div');
                     row.className = 'flex flex-wrap gap-1.5';
@@ -2697,6 +2738,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                         chip.textContent = x.text;
                         row.appendChild(chip);
                     });
+                    row.setAttribute('data-owner-misc', m.id);
                     inner.appendChild(row);
                 }
                 if ((m.notes || '').trim()) {
@@ -2707,6 +2749,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                     nt.className = 'whitespace-pre-wrap break-words text-sm text-slate-700 bg-white border border-slate-200 rounded-lg p-2.5 select-text';
                     nt.textContent = m.notes;
                     inner.appendChild(nl);
+                    nt.setAttribute('data-owner-misc', m.id);
                     inner.appendChild(nt);
                 }
                 box.appendChild(inner);
