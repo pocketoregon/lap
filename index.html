@@ -169,6 +169,7 @@
     <!-- Main Workspace -->
     <main class="flex-1 max-w-[1500px] w-full mx-auto px-4 sm:px-6 py-4">
         <div id="highlightedFieldView" class="hidden"></div>
+        <div id="archiveView" class="hidden"></div>
         <div id="setupsContainer" class="space-y-4"><section data-setup-id="setup_1797704815395_2" class="space-y-4">
                 <!-- Input Card -->
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -264,6 +265,12 @@ this time subaru choose to pass trial 2 first and before that invited for secoun
             <button id="hfOpenBtn" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-sm font-semibold transition cursor-pointer">
                 <span>✦ Highlighted Field</span>
                 <span id="hfOpenCount" class="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-200 text-amber-900">0</span>
+            </button>
+        </div>
+        <div class="px-2 py-2 border-b border-slate-100">
+            <button id="archiveOpenBtn" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-sm font-semibold transition cursor-pointer">
+                <span>🗄 Archive</span>
+                <span id="archiveOpenCount" class="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-700">0</span>
             </button>
         </div>
         <div id="groupsList" class="flex-1 overflow-y-auto p-2"></div>
@@ -376,6 +383,7 @@ this time subaru choose to pass trial 2 first and before that invited for secoun
         let setups = [];
 let groups = [{ id: 'g_default', name: 'General', collapsed: false }];
 let textGroups = []; // [{ id, name, items: [{ setupId, text }] }]
+let archivedSetups = []; // [{ setup, archivedAt }]  expired setups, kept 10 days
 let miscItems = [];  // [{ id, title, groupName, deletedAt, notes, highlights: [{ text, color }] }]
         let setupCounter = 1;
         let activeSetupId = null;
@@ -536,6 +544,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
 
         function buildSerializedPayload() {
             return JSON.stringify({
+                archivedSetups,
                 miscItems,
                 textGroups,
                 groups,
@@ -564,6 +573,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             setupCounter = parsed.setupCounter || (setups.length + 1);
             textGroups = Array.isArray(parsed.textGroups) ? parsed.textGroups : [];
             miscItems = Array.isArray(parsed.miscItems) ? parsed.miscItems : [];
+            archivedSetups = Array.isArray(parsed.archivedSetups) ? parsed.archivedSetups : [];
             groups = (Array.isArray(parsed.groups) && parsed.groups.length)
                 ? parsed.groups
                 : [{ id: 'g_default', name: 'General', collapsed: false }];
@@ -1333,6 +1343,15 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             const rawTextarea = card.querySelector('.setup-raw-input');
             const inputLinesLabel = card.querySelector('.setup-input-lines');
 
+            rawTextarea.addEventListener('paste', () => {
+                // a NEW setup asks for its timer when text is pasted to load it
+                setTimeout(() => {
+                    if (!setup.timerSet && (setup.rawText || '').trim()) {
+                        timerAsked.add(setup.id);
+                        openTimerDialog(setup, { intro: 'You loaded text into this setup.' });
+                    }
+                }, 60);
+            });
             rawTextarea.addEventListener('input', () => {
                 setup.rawText = rawTextarea.value;
                 const lines = setup.rawText ? setup.rawText.split(/\r?\n/).length : 0;
@@ -1399,6 +1418,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
 
             setupsContainer.appendChild(card);
             applyStickyItemsHeader(card);
+            renderTimerBadge(card, setup);
             syncNotesUI();
             applyViewMode();
             renderGroupsSidebar();
@@ -2055,6 +2075,8 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
         function updateHfOpenCount() {
             const el = document.getElementById('hfOpenCount');
             if (el) el.textContent = String(hfTotalCount());
+            const ac = document.getElementById('archiveOpenCount');
+            if (ac) ac.textContent = String(archivedSetups.length);
         }
 
         function hfOwnerLabel(s) {
@@ -2069,7 +2091,9 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 const before = b.items.length;
                 b.items = b.items.filter(it => {
                     const s = setups.find(x => x.id === it.setupId);
-                    return s && Array.isArray(s.highlightedItems) && s.highlightedItems.includes(it.text);
+                    const arch = !s ? archivedSetups.find(x => x.setup && x.setup.id === it.setupId) : null;
+                    const owner = s || (arch && arch.setup);
+                    return owner && Array.isArray(owner.highlightedItems) && owner.highlightedItems.includes(it.text);
                 });
                 if (b.items.length !== before) changed = true;
             });
@@ -2115,11 +2139,17 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             const hf = document.getElementById('highlightedFieldView');
             const inHf = viewMode === 'highlights';
             if (hf) hf.classList.toggle('hidden', !inHf);
-            setupsContainer.style.display = inHf ? 'none' : '';
-            floatingHighlightsWrapper.style.display = inHf ? 'none' : '';
+            const inArch = viewMode === 'archive';
+            const av = document.getElementById('archiveView');
+            if (av) av.classList.toggle('hidden', !inArch);
+            const ab = document.getElementById('archiveOpenBtn');
+            if (ab) ab.style.boxShadow = inArch ? '0 0 0 2px #64748b' : '';
+            setupsContainer.style.display = (inHf || inArch) ? 'none' : '';
+            floatingHighlightsWrapper.style.display = (inHf || inArch) ? 'none' : '';
             const btn = document.getElementById('hfOpenBtn');
             if (btn) btn.style.boxShadow = inHf ? '0 0 0 2px #f59e0b' : '';
             if (inHf) renderHighlightedField();
+            if (inArch) renderArchiveView();
         }
 
         function closeHfMenu() {
@@ -2353,7 +2383,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 name.textContent = b.name;
                 const cnt = document.createElement('span');
                 cnt.className = 'text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700';
-                cnt.textContent = String(b.items.length);
+                cnt.textContent = String(b.items.filter(it => setups.some(x => x.id === it.setupId)).length);
                 head.appendChild(name);
                 head.appendChild(cnt);
 
@@ -2957,6 +2987,343 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 selectionToolbar.classList.add('hidden');
             });
         })();
+
+        // "+ New Setup" of the tab bar goes to the far left (and stays visible while the tabs scroll)
+        (function moveNewSetupLeft() {
+            const btn = document.getElementById('addSetupTabBtn');
+            if (!btn || !setupTabsList || !setupTabsList.parentElement) return;
+            setupTabsList.parentElement.insertBefore(btn, setupTabsList);
+            btn.classList.remove('ml-1');
+            btn.classList.add('mr-1');
+            btn.style.position = 'sticky';
+            btn.style.left = '0';
+            btn.style.zIndex = '5';
+            btn.style.backgroundColor = '#e2e8f0';
+        })();
+
+        // ===== Timers =====
+        const DAY_MS = 86400000;
+        const ARCHIVE_MS = 10 * DAY_MS;
+        const timerAsked = new Set(); // setups already asked in this visit
+
+        function formatSpan(ms) {
+            if (ms <= 0) return '0m';
+            const d = Math.floor(ms / DAY_MS);
+            const h = Math.floor((ms % DAY_MS) / 3600000);
+            const m = Math.floor((ms % 3600000) / 60000);
+            if (d >= 1) return d + 'd ' + h + 'h';
+            if (h >= 1) return h + 'h ' + m + 'm';
+            return Math.max(1, m) + 'm';
+        }
+
+        function timerLabel(s) {
+            if (s.permanent) return '∞ Permanent';
+            if (s.expiresAt) return '⏱ ' + formatSpan(s.expiresAt - Date.now()) + ' left';
+            return '⏱ No timer';
+        }
+
+        function updateTimerBadges() {
+            document.querySelectorAll('.timer-badge').forEach(b => {
+                const s = setups.find(x => x.id === b.dataset.sid);
+                if (!s) return;
+                b.textContent = timerLabel(s);
+                const urgent = !s.permanent && s.expiresAt && (s.expiresAt - Date.now()) < DAY_MS;
+                b.style.color = urgent ? '#e11d48' : '';
+                b.style.borderColor = urgent ? '#fecdd3' : '';
+            });
+        }
+
+        // days === null means permanent
+        function setSetupTimer(setupId, days) {
+            const s = setups.find(x => x.id === setupId);
+            if (!s) return;
+            s.timerSet = true;
+            if (days === null) {
+                s.permanent = true;
+                s.expiresAt = null;
+            } else {
+                s.permanent = false;
+                s.expiresAt = Date.now() + days * DAY_MS;
+            }
+            saveStateToStorage();
+            updateTimerBadges();
+            showToast(days === null ? s.title + ' is permanent.' : s.title + ' will stay for ' + days + (days === 1 ? ' day.' : ' days.'));
+        }
+
+        function closeTimerDialog() {
+            const d = document.getElementById('timerDialog');
+            if (d) d.remove();
+        }
+
+        function openTimerDialog(setup, opts) {
+            opts = opts || {};
+            closeTimerDialog();
+            const overlay = document.createElement('div');
+            overlay.id = 'timerDialog';
+            overlay.className = 'fixed inset-0 flex items-center justify-center p-4 bg-slate-900/50';
+            overlay.style.zIndex = '60';
+            const box = document.createElement('div');
+            box.className = 'bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-5';
+            overlay.appendChild(box);
+
+            const h = document.createElement('h3');
+            h.className = 'text-base font-semibold text-slate-900 mb-1';
+            h.textContent = 'Timer for "' + setup.title + '"';
+            const p = document.createElement('p');
+            p.className = 'text-sm text-slate-600 mb-2';
+            p.textContent = (opts.intro ? opts.intro + ' ' : '') +
+                'How long should it stay active (1 to 30 days)? When the time runs out it moves to Archive, stays there 10 days, and is then deleted.';
+            const cur = document.createElement('div');
+            cur.className = 'text-xs text-slate-500 mb-3';
+            cur.textContent = 'Current: ' + timerLabel(setup);
+            box.appendChild(h);
+            box.appendChild(p);
+            box.appendChild(cur);
+
+            const quick = document.createElement('div');
+            quick.className = 'flex flex-wrap gap-1.5 mb-3';
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-2 mb-1';
+            const inp = document.createElement('input');
+            inp.type = 'number';
+            inp.min = '1';
+            inp.max = '30';
+            inp.step = '1';
+            inp.value = '7';
+            inp.className = 'w-24 px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500';
+            const unit = document.createElement('span');
+            unit.className = 'text-sm text-slate-600';
+            unit.textContent = 'days';
+            [1, 3, 7, 14, 30].forEach(n => {
+                const q = document.createElement('button');
+                q.type = 'button';
+                q.textContent = n + (n === 1 ? ' day' : ' days');
+                q.className = 'px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-200 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer';
+                q.addEventListener('click', () => { inp.value = String(n); inp.focus(); });
+                quick.appendChild(q);
+            });
+            row.appendChild(inp);
+            row.appendChild(unit);
+            box.appendChild(quick);
+            box.appendChild(row);
+
+            const err = document.createElement('div');
+            err.className = 'text-xs text-rose-600 h-4 mb-2';
+            box.appendChild(err);
+
+            const actions = document.createElement('div');
+            actions.className = 'flex flex-wrap items-center justify-end gap-2';
+            const later = document.createElement('button');
+            later.type = 'button';
+            later.textContent = 'Later';
+            later.className = 'px-3 py-2 rounded-lg text-sm font-medium text-slate-500 hover:bg-slate-100 cursor-pointer';
+            later.addEventListener('click', closeTimerDialog);
+            const perm = document.createElement('button');
+            perm.type = 'button';
+            perm.textContent = 'Permanent';
+            perm.className = 'px-3 py-2 rounded-lg text-sm font-medium text-slate-700 border border-slate-200 hover:bg-slate-50 cursor-pointer';
+            perm.addEventListener('click', () => { setSetupTimer(setup.id, null); closeTimerDialog(); });
+            const ok = document.createElement('button');
+            ok.type = 'button';
+            ok.textContent = 'Set timer';
+            ok.className = 'px-4 py-2 rounded-lg text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm cursor-pointer';
+            const submit = () => {
+                const n = parseInt(inp.value, 10);
+                if (!(n >= 1 && n <= 30)) { err.textContent = 'Enter a whole number from 1 to 30.'; return; }
+                setSetupTimer(setup.id, n);
+                closeTimerDialog();
+            };
+            ok.addEventListener('click', submit);
+            inp.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); submit(); }
+                else if (e.key === 'Escape') { e.preventDefault(); closeTimerDialog(); }
+            });
+            actions.appendChild(later);
+            actions.appendChild(perm);
+            actions.appendChild(ok);
+            box.appendChild(actions);
+
+            overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeTimerDialog(); });
+            document.body.appendChild(overlay);
+            inp.focus();
+            inp.select();
+        }
+
+        // badge next to the line counter of the setup card; also asks when an existing setup is opened without a timer
+        function renderTimerBadge(card, setup) {
+            const lines = card.querySelector('.setup-input-lines');
+            if (lines && !card.querySelector('.timer-badge')) {
+                const wrap = document.createElement('div');
+                wrap.className = 'flex items-center gap-2';
+                lines.replaceWith(wrap);
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'timer-badge px-2 py-0.5 rounded-full text-xs font-medium border border-slate-200 bg-white text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 transition cursor-pointer';
+                b.dataset.sid = setup.id;
+                b.title = 'Click to change the timer (1 to 30 days, or permanent)';
+                b.textContent = timerLabel(setup);
+                b.addEventListener('click', () => openTimerDialog(setup, {}));
+                wrap.appendChild(b);
+                wrap.appendChild(lines);
+                updateTimerBadges();
+            }
+            if (!setup.timerSet && (setup.rawText || '').trim() && !timerAsked.has(setup.id) && viewMode === 'setup') {
+                timerAsked.add(setup.id);
+                setTimeout(() => {
+                    if (activeSetupId === setup.id && !document.getElementById('timerDialog')) {
+                        openTimerDialog(setup, { intro: 'This setup has no timer yet.' });
+                    }
+                }, 200);
+            }
+        }
+
+        // expired setups -> Archive; archived for 10 days -> deleted (highlights + notes go to Miscellaneous)
+        function processTimers() {
+            const now = Date.now();
+            let changed = false;
+
+            const expired = setups.filter(s => !s.permanent && s.expiresAt && s.expiresAt <= now);
+            if (expired.length) {
+                const prevActive = setups.find(s => s.id === activeSetupId);
+                const prevGroup = prevActive ? prevActive.groupId : null;
+                expired.forEach(s => archivedSetups.push({ setup: s, archivedAt: now }));
+                setups = setups.filter(s => !expired.includes(s));
+                if (!setups.length) {
+                    const ns = createSetupState('');
+                    ns.groupId = groups[0].id;
+                    setups.push(ns);
+                }
+                if (!setups.some(s => s.id === activeSetupId)) {
+                    const next = setups.find(s => s.groupId === prevGroup) || setups[0];
+                    activeSetupId = next ? next.id : null;
+                }
+                showToast(expired.length + (expired.length === 1 ? ' setup' : ' setups') + ' moved to Archive.');
+                changed = true;
+            }
+
+            const keep = [];
+            archivedSetups.forEach(a => {
+                if (now - a.archivedAt >= ARCHIVE_MS) {
+                    archiveSetupToMisc(a.setup);
+                    changed = true;
+                } else {
+                    keep.push(a);
+                }
+            });
+            archivedSetups = keep;
+
+            if (changed) {
+                saveStateToStorage();
+                renderAllSetups();
+                updateHfOpenCount();
+            }
+        }
+
+        function restoreFromArchive(entry) {
+            const s = entry.setup;
+            archivedSetups = archivedSetups.filter(a => a !== entry);
+            if (!groups.some(g => g.id === s.groupId)) s.groupId = groups[0].id;
+            s.timerSet = false; // it asks for a fresh timer
+            s.expiresAt = null;
+            s.permanent = false;
+            timerAsked.delete(s.id);
+            setups.push(s);
+            viewMode = 'setup';
+            activeSetupId = s.id;
+            saveStateToStorage();
+            renderAllSetups();
+            updateHfOpenCount();
+            showToast('Restored ' + s.title);
+        }
+
+        function renderArchiveView() {
+            const root = document.getElementById('archiveView');
+            if (!root) return;
+            root.innerHTML = '';
+            const card = document.createElement('div');
+            card.className = 'bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden';
+
+            const head = document.createElement('div');
+            head.className = 'px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center gap-2';
+            const h = document.createElement('h2');
+            h.className = 'text-base font-semibold text-slate-800';
+            h.textContent = '🗄 Archive';
+            const cnt = document.createElement('span');
+            cnt.className = 'text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600';
+            cnt.textContent = String(archivedSetups.length);
+            const hint = document.createElement('span');
+            hint.className = 'text-xs text-slate-400';
+            hint.textContent = '· expired setups stay here for 10 days, then they are deleted (their highlights and notes move to Miscellaneous)';
+            head.appendChild(h);
+            head.appendChild(cnt);
+            head.appendChild(hint);
+            card.appendChild(head);
+
+            const body = document.createElement('div');
+            body.className = 'p-3 space-y-2';
+            card.appendChild(body);
+
+            if (!archivedSetups.length) {
+                const empty = document.createElement('div');
+                empty.className = 'text-sm text-slate-400 text-center py-6';
+                empty.textContent = 'Nothing archived. Setups whose timer runs out appear here.';
+                body.appendChild(empty);
+            }
+
+            archivedSetups.slice().sort((a, b) => b.archivedAt - a.archivedAt).forEach(a => {
+                const s = a.setup;
+                const g = groups.find(x => x.id === s.groupId);
+                const sections = (s.treeData || []).filter(n => !n.removed).length;
+                const hl = (s.highlightedItems || []).length;
+
+                const rowEl = document.createElement('div');
+                rowEl.className = 'flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5';
+                const title = document.createElement('span');
+                title.className = 'text-sm font-semibold text-slate-800';
+                title.textContent = s.title;
+                const meta = document.createElement('span');
+                meta.className = 'flex-1 text-xs text-slate-500';
+                meta.textContent = (g ? g.name + ' · ' : '') + sections + ' sections · ' + hl + ' highlights · archived ' +
+                    new Date(a.archivedAt).toLocaleString() + ' · deleted in ' + formatSpan(a.archivedAt + ARCHIVE_MS - Date.now());
+                rowEl.appendChild(title);
+                rowEl.appendChild(meta);
+
+                const mk = (txt, cls, fn) => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.textContent = txt;
+                    b.className = cls;
+                    b.addEventListener('click', fn);
+                    rowEl.appendChild(b);
+                };
+                mk('Restore', 'px-3 py-1 rounded-lg text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 cursor-pointer', () => restoreFromArchive(a));
+                mk('Delete now', 'px-3 py-1 rounded-lg text-xs font-medium text-rose-600 border border-rose-200 hover:bg-rose-50 cursor-pointer', () => {
+                    if (!confirm('Delete "' + s.title + '" now? Its highlights and notes move to Miscellaneous.')) return;
+                    archiveSetupToMisc(s);
+                    archivedSetups = archivedSetups.filter(x => x !== a);
+                    saveStateToStorage();
+                    renderArchiveView();
+                    updateHfOpenCount();
+                });
+                body.appendChild(rowEl);
+            });
+
+            root.appendChild(card);
+        }
+
+        document.getElementById('archiveOpenBtn').addEventListener('click', () => {
+            viewMode = 'archive';
+            setGroupsSidebar(false);
+            applyViewMode();
+            window.scrollTo(0, 0);
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeTimerDialog();
+        });
+        window.addEventListener('focus', () => { processTimers(); updateTimerBadges(); });
+        setInterval(() => { processTimers(); updateTimerBadges(); }, 60000);
+        window.appReady.then(() => processTimers());
 
         // any tab / New Setup click leaves the Highlighted Field and goes back to the setups
         setupTabsList.addEventListener('click', () => { viewMode = 'setup'; }, true);
