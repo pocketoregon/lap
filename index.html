@@ -1756,6 +1756,22 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             document.documentElement.style.setProperty('--hdr-h', (hdr ? hdr.offsetHeight : 120) + 'px');
         }
 
+        function updateItemsHeaderShift() {
+            const exp = document.querySelector('.setup-expand-all-btn');
+            const drawer = document.getElementById('notesDrawer');
+            if (!exp || !drawer) return;
+            const group = exp.parentElement;
+            group.style.transition = 'transform .28s cubic-bezier(.4,0,.2,1)';
+            if (!notesOpen) { group.style.transform = ''; return; }
+            const t = getComputedStyle(group).transform;
+            const cur = (t && t !== 'none') ? new DOMMatrix(t).m41 : 0;
+            const naturalRight = group.getBoundingClientRect().right - cur;
+            const drawerLeft = window.innerWidth - drawer.offsetWidth;
+            const shift = Math.max(0, naturalRight - drawerLeft + 12);
+            group.style.transform = shift ? 'translateX(' + (-shift) + 'px)' : '';
+        }
+        window.addEventListener('resize', updateItemsHeaderShift);
+
         function applyStickyItemsHeader(card) {
             const expandBtn = card.querySelector('.setup-expand-all-btn');
             if (!expandBtn) return;
@@ -1767,6 +1783,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             header.style.top = 'var(--hdr-h, 120px)';
             header.style.zIndex = '20';
             header.style.backgroundColor = '#f8fafc';
+            updateItemsHeaderShift();
             updateStickyOffset();
         }
 
@@ -2533,6 +2550,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
 
         function setNotesDrawer(open) {
             notesOpen = open;
+            updateItemsHeaderShift();
             const el = document.getElementById('notesDrawer');
             el.style.transform = open ? 'translateX(0)' : 'translateX(105%)';
             el.style.visibility = open ? 'visible' : 'hidden';
