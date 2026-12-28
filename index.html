@@ -2140,6 +2140,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
             const inHf = viewMode === 'highlights';
             if (hf) hf.classList.toggle('hidden', !inHf);
             const inArch = viewMode === 'archive';
+            if (viewMode !== 'setup') lastTimerSetupId = null;
             const av = document.getElementById('archiveView');
             if (av) av.classList.toggle('hidden', !inArch);
             const ab = document.getElementById('archiveOpenBtn');
@@ -3004,6 +3005,7 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
         // ===== Timers =====
         const DAY_MS = 86400000;
         const ARCHIVE_MS = 10 * DAY_MS;
+        let lastTimerSetupId = null; // the setup shown last; a different one = you opened a setup
         const timerAsked = new Set(); // setups already asked in this visit
 
         function formatSpan(ms) {
@@ -3167,7 +3169,9 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 wrap.appendChild(lines);
                 updateTimerBadges();
             }
-            if (!setup.timerSet && (setup.rawText || '').trim() && !timerAsked.has(setup.id) && viewMode === 'setup') {
+            const justOpened = lastTimerSetupId !== setup.id;
+            if (viewMode === 'setup') lastTimerSetupId = setup.id;
+            if (!setup.timerSet && (setup.rawText || '').trim() && justOpened && viewMode === 'setup') {
                 timerAsked.add(setup.id);
                 setTimeout(() => {
                     if (activeSetupId === setup.id && !document.getElementById('timerDialog')) {
