@@ -2500,12 +2500,14 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
         (function plainSearchOnRightClick() {
             const selSearch = document.getElementById('selSearchBtn');
             const selImage = document.getElementById('selImageSearchBtn');
-            const tip = 'Click: search with modifier · Right-click: search without it';
+            const tip = 'Click: search with modifier · Right-click: search without it (or set a modifier if there is none yet)';
             selSearch.title = tip;
             selImage.title = tip;
             const plain = (url) => (e) => {
                 e.preventDefault();
                 if (!currentSelectedText) return;
+                const modTarget = getModifierTarget();
+                if (!modTarget.text) { openQuickModifier(modTarget); return; } // no modifier yet: set one here
                 window.open(url + encodeURIComponent(currentSelectedText), '_blank', 'noopener,noreferrer');
                 selectionToolbar.classList.add('hidden');
             };
@@ -2774,6 +2776,100 @@ window.appReady = new Promise(res => { window.__appReadyResolve = res; });
                 body.appendChild(box);
             });
         }
+
+        // Which modifier does the current selection belong to? (owner setup > Miscellaneous entry > active setup)
+        function getModifierTarget() {
+            const ownerSetup = window.hfSelectionOwner ? setups.find(s => s.id === window.hfSelectionOwner) : null;
+            if (ownerSetup) {
+                return { kind: 'setup', obj: ownerSetup, label: ownerSetup.title, text: (ownerSetup.searchModifierText || '').trim() };
+            }
+            const miscOwner = window.hfSelectionMisc ? miscItems.find(x => x.id === window.hfSelectionMisc) : null;
+            if (miscOwner) {
+                return { kind: 'misc', obj: miscOwner, label: miscOwner.title, text: (miscOwner.modifier || '').trim() };
+            }
+            const a = getActiveSetup();
+            return { kind: 'setup', obj: a, label: a ? a.title : '', text: a ? (a.searchModifierText || '').trim() : '' };
+        }
+
+        let quickModEl = null;
+
+        function closeQuickMod() {
+            if (quickModEl) { quickModEl.remove(); quickModEl = null; }
+        }
+
+        function applyQuickModifier(tgt, val) {
+            if (tgt.kind === 'misc') {
+                tgt.obj.modifier = val;
+                tgt.obj.modifierEnabled = true;
+                saveStateToStorage();
+                renderHfMisc();
+                showToast('Search modifier saved for ' + tgt.label);
+                return;
+            }
+            const s = tgt.obj;
+            s.searchModifierText = val;
+            s.searchModifierEnabled = true;
+            if (s.id === activeSetupId) {
+                searchModifierText = val;
+                searchModifierEnabled = true;
+                updateModifierUI();
+            }
+            saveStateToStorage();
+            showToast('Search modifier saved for ' + s.title);
+            // same question as in the Search Modifier box: use it as the setup name?
+            if (!s.titleCustom && s.title !== val &&
+                confirm('Use "' + val + '" as the name of this setup?\n\nOK = rename it to "' + val + '"\nCancel = keep "' + s.title + '"')) {
+                s.title = val;
+                saveStateToStorage();
+                renderAllSetups();
+            } else if (viewMode === 'highlights') {
+                renderHighlightedField();
+            }
+        }
+
+        function openQuickModifier(tgt) {
+            if (!tgt.obj) return;
+            closeQuickMod();
+            const box = document.createElement('div');
+            box.id = 'quickModBox';
+            box.className = 'fixed z-50 bg-slate-900 text-white rounded-xl shadow-xl border border-slate-700 px-2.5 py-2 flex flex-col gap-1';
+            const cap = document.createElement('div');
+            cap.className = 'text-[11px] text-slate-300';
+            cap.textContent = 'Search modifier for "' + tgt.label + '" · Enter = save, Esc = cancel';
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.placeholder = 'e.g. png, wallpaper, meaning';
+            inp.className = 'w-72 max-w-full px-2.5 py-1.5 text-sm rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-400';
+            box.appendChild(cap);
+            box.appendChild(inp);
+            document.body.appendChild(box);
+
+            const r = selectionToolbar.getBoundingClientRect();
+            box.style.left = Math.max(8, Math.min(window.innerWidth - box.offsetWidth - 8, r.left)) + 'px';
+            box.style.top = Math.max(8, r.top - box.offsetHeight - 6) + 'px';
+            quickModEl = box;
+            inp.focus();
+
+            // keep the selection toolbar visible while typing
+            inp.addEventListener('keyup', (e) => e.stopPropagation());
+            inp.addEventListener('mouseup', (e) => e.stopPropagation());
+            inp.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    closeQuickMod();
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const val = inp.value.trim();
+                    if (!val) return;
+                    closeQuickMod();
+                    applyQuickModifier(tgt, val);
+                }
+            });
+        }
+
+        document.addEventListener('mousedown', (e) => {
+            if (!e.target.closest('#quickModBox')) closeQuickMod();
+        });
 
         // any tab / New Setup click leaves the Highlighted Field and goes back to the setups
         setupTabsList.addEventListener('click', () => { viewMode = 'setup'; }, true);
